@@ -143,25 +143,66 @@
             transform: scale(0.97);
         }
 
+        .btn-link {
+            background: none;
+            border: none;
+            color: #94a3b8;
+            font-size: 13px;
+            padding: 4px 0;
+            cursor: pointer;
+            text-decoration: underline;
+            text-decoration-style: dotted;
+        }
+
+        .btn-link:active {
+            color: #00d4aa;
+        }
+
         .data-actions {
             display: flex;
             gap: 10px;
+            margin-top: 14px;
         }
 
-        .profile-current {
+        .profile-name-display {
+            font-size: 24px;
+            font-weight: 700;
+            color: #00d4aa;
+            margin-bottom: 4px;
+        }
+
+        .profile-sub {
             font-size: 13px;
             color: #94a3b8;
-            margin-bottom: 12px;
         }
 
-        .profile-current b {
-            color: #00d4aa;
+        .profile-edit-row {
+            display: none;
+            margin-top: 12px;
+        }
+
+        .profile-edit-row.visible {
+            display: block;
         }
 
         .hint {
             font-size: 12px;
             color: #64748b;
             margin-top: 12px;
+            line-height: 1.45;
+        }
+
+        .welcome-title {
+            font-size: 18px;
+            font-weight: 700;
+            color: #e2e8f0;
+            margin-bottom: 6px;
+        }
+
+        .welcome-sub {
+            font-size: 13px;
+            color: #94a3b8;
+            margin-bottom: 16px;
             line-height: 1.45;
         }
 
@@ -325,20 +366,38 @@
         <h1>Shift Tracker</h1>
     </div>
 
-    <div class="card">
-        <div class="card-title">👤 Профиль и данные</div>
-        <div class="profile-current">Активный профиль: <b id="profileName">не задан</b></div>
-        <div class="form-group">
-            <label>Имя профиля (для разделения данных)</label>
-            <input type="text" id="profileInput" placeholder="Например: Sergey">
+    <div class="card" id="profileCard">
+        <!-- Блок создания профиля (показывается, если имя ещё не задано) -->
+        <div id="profileSetup">
+            <div class="welcome-title">👋 Привет!</div>
+            <div class="welcome-sub">Введи своё имя, чтобы хранить смены отдельно. Как введёшь — кнопка исчезнет, и приложение запомнит тебя.</div>
+            <div class="form-group">
+                <label>Твоё имя</label>
+                <input type="text" id="profileInput" placeholder="Например: Evgeny">
+            </div>
+            <button class="btn-primary" onclick="saveProfile()">Сохранить имя</button>
         </div>
-        <button class="btn-primary" onclick="applyProfile()">Сменить профиль</button>
-        <div class="data-actions" style="margin-top: 12px;">
-            <button class="btn-secondary" onclick="exportData()">💾 Скачать копию</button>
-            <button class="btn-secondary" onclick="document.getElementById('importFile').click()">📂 Загрузить</button>
+
+        <!-- Блок активного профиля (показывается, когда имя уже задано) -->
+        <div id="profileActive" style="display: none;">
+            <div class="profile-name-display" id="profileNameDisplay">—</div>
+            <div class="profile-sub">Твои смены хранятся отдельно</div>
+            <button class="btn-link" onclick="toggleEdit()">изменить</button>
+
+            <div class="profile-edit-row" id="profileEditRow">
+                <div class="form-group" style="margin-top: 12px; margin-bottom: 0;">
+                    <input type="text" id="profileEditInput" placeholder="Новое имя">
+                </div>
+                <button class="btn-primary" onclick="applyProfileEdit()" style="margin-top: 8px;">Сохранить</button>
+            </div>
+
+            <div class="data-actions">
+                <button class="btn-secondary" onclick="exportData()">💾 Скачать</button>
+                <button class="btn-secondary" onclick="document.getElementById('importFile').click()">📂 Загрузить</button>
+            </div>
+            <input type="file" id="importFile" accept=".json" style="display: none;" onchange="importData(this)">
+            <div class="hint">💡 Перед сменой телефона нажми «Скачать» и сохрани файл в облако или чат. На новом телефоне нажми «Загрузить» — всё восстановится.</div>
         </div>
-        <input type="file" id="importFile" accept=".json" style="display: none;" onchange="importData(this)">
-        <div class="hint">💡 Перед сменой телефона нажми «Скачать копию» и сохрани файл в облако или чат. На новом телефоне открой приложение и нажми «Загрузить» — профиль и все смены восстановятся автоматически.</div>
     </div>
 
     <div class="card">
@@ -402,10 +461,11 @@
         let currentMonth = currentDate.getMonth();
         let currentYear = currentDate.getFullYear();
 
-        // Профиль определяет, в какой "коробке" хранятся данные
-        let currentProfile = localStorage.getItem('shift_tracker_profile') || 'default';
+        // Регистр сохраняется как ввёл пользователь (без toLowerCase)
+        let currentProfile = localStorage.getItem('shift_tracker_profile') || '';
 
         function getStorageKey() {
+            if (!currentProfile) return 'shift_tracker_data';
             return 'shift_tracker_data_' + currentProfile;
         }
 
@@ -428,39 +488,102 @@
             }
         }
 
-        // Перенос старых данных (до появления профилей) в текущий профиль
+        // Миграция старых данных (до появления профилей)
         (function migrateOldData() {
             const oldData = localStorage.getItem('shift_tracker_data');
-            if (oldData && !localStorage.getItem(getStorageKey())) {
-                localStorage.setItem(getStorageKey(), oldData);
-                localStorage.removeItem('shift_tracker_data');
+            if (oldData && !currentProfile && !localStorage.getItem('shift_tracker_data_default')) {
+                // Если профиль ещё не задан и есть старые данные — оставляем их под старым ключом
+                // Они прочитаются через getStorageKey() = 'shift_tracker_data'
             }
         })();
 
         function updateProfileUI() {
-            const label = document.getElementById('profileName');
-            const input = document.getElementById('profileInput');
-            if (label) label.textContent = currentProfile === 'default' ? 'не задан' : currentProfile;
-            if (input && document.activeElement !== input) {
-                input.value = currentProfile === 'default' ? '' : currentProfile;
+            const setupBlock = document.getElementById('profileSetup');
+            const activeBlock = document.getElementById('profileActive');
+            const nameDisplay = document.getElementById('profileNameDisplay');
+            const editRow = document.getElementById('profileEditRow');
+
+            if (!currentProfile) {
+                setupBlock.style.display = 'block';
+                activeBlock.style.display = 'none';
+            } else {
+                setupBlock.style.display = 'none';
+                activeBlock.style.display = 'block';
+                nameDisplay.textContent = currentProfile;
+                editRow.classList.remove('visible');
             }
         }
 
-        function applyProfile() {
-            const raw = (document.getElementById('profileInput').value || '').trim().toLowerCase();
+        function toggleEdit() {
+            const row = document.getElementById('profileEditRow');
+            row.classList.toggle('visible');
+            if (row.classList.contains('visible')) {
+                const input = document.getElementById('profileEditInput');
+                if (input) {
+                    input.value = currentProfile;
+                    input.focus();
+                }
+            }
+        }
+
+        function saveProfile() {
+            const raw = (document.getElementById('profileInput').value || '').trim();
             if (!raw) {
-                showToast('Введите имя профиля', true);
+                showToast('Введите имя', true);
                 return;
             }
             if (raw === currentProfile) {
-                showToast('Это уже текущий профиль');
+                showToast('Это имя уже сохранено');
                 return;
             }
+
+            // Если были данные под старым ключом (без профиля) — переносим в новый
+            const oldKey = 'shift_tracker_data';
+            const newKey = 'shift_tracker_data_' + raw;
+            const oldData = localStorage.getItem(oldKey);
+            if (oldData && !localStorage.getItem(newKey)) {
+                localStorage.setItem(newKey, oldData);
+                localStorage.removeItem(oldKey);
+            }
+
             currentProfile = raw;
             localStorage.setItem('shift_tracker_profile', currentProfile);
             updateProfileUI();
             render();
-            showToast('👤 Профиль: ' + currentProfile);
+            showToast('👤 Имя сохранено: ' + currentProfile);
+        }
+
+        function applyProfileEdit() {
+            const raw = (document.getElementById('profileEditInput').value || '').trim();
+            if (!raw) {
+                showToast('Введите имя', true);
+                return;
+            }
+            if (raw === currentProfile) {
+                showToast('Имя не изменилось');
+                document.getElementById('profileEditRow').classList.remove('visible');
+                return;
+            }
+
+            const newKey = 'shift_tracker_data_' + raw;
+            const oldKey = 'shift_tracker_data_' + currentProfile;
+            const oldData = localStorage.getItem(oldKey);
+
+            if (localStorage.getItem(newKey)) {
+                const ok = confirm('Профиль "' + raw + '" уже существует. Переключиться на него? Текущие данные этого профиля останутся.');
+                if (!ok) return;
+            } else if (oldData) {
+                const ok = confirm('Перенести все смены из "' + currentProfile + '" в "' + raw + '"?');
+                if (!ok) return;
+                localStorage.setItem(newKey, oldData);
+                localStorage.removeItem(oldKey);
+            }
+
+            currentProfile = raw;
+            localStorage.setItem('shift_tracker_profile', currentProfile);
+            updateProfileUI();
+            render();
+            showToast('👤 Имя изменено: ' + currentProfile);
         }
 
         function exportData() {
@@ -498,10 +621,10 @@
                     if (!obj || !Array.isArray(obj.shifts)) {
                         throw new Error('Неверный формат файла');
                     }
-                    const fileProfile = (obj.profile || 'default').trim().toLowerCase();
-                    if (fileProfile !== currentProfile) {
+                    const fileProfile = (obj.profile || '').trim();
+                    if (fileProfile && fileProfile !== currentProfile) {
                         const switchOk = confirm(
-                            'Файл принадлежит профилю "' + fileProfile + '".\n\nOK — переключиться на него и восстановить данные.\nОтмена — остаться на "' + currentProfile + '".'
+                            'Файл принадлежит профилю "' + fileProfile + '".\n\nOK — переключиться на него.\nОтмена — остаться на "' + currentProfile + '".'
                         );
                         if (switchOk) {
                             currentProfile = fileProfile;
