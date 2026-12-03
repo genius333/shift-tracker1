@@ -125,6 +125,46 @@
             box-shadow: 0 4px 15px rgba(0, 212, 170, 0.4);
         }
 
+        .btn-secondary {
+            flex: 1;
+            padding: 12px;
+            background: rgba(0, 212, 170, 0.12);
+            color: #00d4aa;
+            border: 1px solid rgba(0, 212, 170, 0.3);
+            border-radius: 10px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .btn-secondary:active {
+            background: rgba(0, 212, 170, 0.25);
+            transform: scale(0.97);
+        }
+
+        .data-actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        .profile-current {
+            font-size: 13px;
+            color: #94a3b8;
+            margin-bottom: 12px;
+        }
+
+        .profile-current b {
+            color: #00d4aa;
+        }
+
+        .hint {
+            font-size: 12px;
+            color: #64748b;
+            margin-top: 12px;
+            line-height: 1.45;
+        }
+
         .stats-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -286,6 +326,22 @@
     </div>
 
     <div class="card">
+        <div class="card-title">👤 Профиль и данные</div>
+        <div class="profile-current">Активный профиль: <b id="profileName">не задан</b></div>
+        <div class="form-group">
+            <label>Имя профиля (для разделения данных)</label>
+            <input type="text" id="profileInput" placeholder="Например: Sergey">
+        </div>
+        <button class="btn-primary" onclick="applyProfile()">Сменить профиль</button>
+        <div class="data-actions" style="margin-top: 12px;">
+            <button class="btn-secondary" onclick="exportData()">💾 Скачать копию</button>
+            <button class="btn-secondary" onclick="document.getElementById('importFile').click()">📂 Загрузить</button>
+        </div>
+        <input type="file" id="importFile" accept=".json" style="display: none;" onchange="importData(this)">
+        <div class="hint">💡 Перед сменой телефона нажми «Скачать копию» и сохрани файл в облако или чат. На новом телефоне открой приложение и нажми «Загрузить» — профиль и все смены восстановятся автоматически.</div>
+    </div>
+
+    <div class="card">
         <div class="card-title">➕ Новая смена</div>
         <div class="form-group">
             <label>Дата</label>
@@ -340,16 +396,22 @@
     <div class="toast" id="toast"></div>
 
     <script>
-        const STORAGE_KEY = 'shift_tracker_data';
         const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 
         let currentDate = new Date();
         let currentMonth = currentDate.getMonth();
         let currentYear = currentDate.getFullYear();
 
+        // Профиль определяет, в какой "коробке" хранятся данные
+        let currentProfile = localStorage.getItem('shift_tracker_profile') || 'default';
+
+        function getStorageKey() {
+            return 'shift_tracker_data_' + currentProfile;
+        }
+
         function loadData() {
             try {
-                const data = localStorage.getItem(STORAGE_KEY);
+                const data = localStorage.getItem(getStorageKey());
                 return data ? JSON.parse(data) : [];
             } catch (e) {
                 console.error('Ошибка чтения данных:', e);
@@ -359,11 +421,111 @@
 
         function saveData(shifts) {
             try {
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(shifts));
+                localStorage.setItem(getStorageKey(), JSON.stringify(shifts));
             } catch (e) {
                 console.error('Ошибка сохранения:', e);
                 showToast('Ошибка сохранения данных', true);
             }
+        }
+
+        // Перенос старых данных (до появления профилей) в текущий профиль
+        (function migrateOldData() {
+            const oldData = localStorage.getItem('shift_tracker_data');
+            if (oldData && !localStorage.getItem(getStorageKey())) {
+                localStorage.setItem(getStorageKey(), oldData);
+                localStorage.removeItem('shift_tracker_data');
+            }
+        })();
+
+        function updateProfileUI() {
+            const label = document.getElementById('profileName');
+            const input = document.getElementById('profileInput');
+            if (label) label.textContent = currentProfile === 'default' ? 'не задан' : currentProfile;
+            if (input && document.activeElement !== input) {
+                input.value = currentProfile === 'default' ? '' : currentProfile;
+            }
+        }
+
+        function applyProfile() {
+            const raw = (document.getElementById('profileInput').value || '').trim().toLowerCase();
+            if (!raw) {
+                showToast('Введите имя профиля', true);
+                return;
+            }
+            if (raw === currentProfile) {
+                showToast('Это уже текущий профиль');
+                return;
+            }
+            currentProfile = raw;
+            localStorage.setItem('shift_tracker_profile', currentProfile);
+            updateProfileUI();
+            render();
+            showToast('👤 Профиль: ' + currentProfile);
+        }
+
+        function exportData() {
+            const data = loadData();
+            if (!data.length) {
+                showToast('Нет данных для сохранения', true);
+                return;
+            }
+            const obj = {
+                app: 'shift-tracker',
+                version: 1,
+                profile: currentProfile,
+                exportDate: new Date().toISOString(),
+                shifts: data
+            };
+            const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'shift_backup_' + currentProfile + '_' + new Date().toISOString().split('T')[0] + '.json';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+            showToast('💾 Копия сохранена');
+        }
+
+        function importData(inputEl) {
+            const file = inputEl.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    const obj = JSON.parse(e.target.result);
+                    if (!obj || !Array.isArray(obj.shifts)) {
+                        throw new Error('Неверный формат файла');
+                    }
+                    const fileProfile = (obj.profile || 'default').trim().toLowerCase();
+                    if (fileProfile !== currentProfile) {
+                        const switchOk = confirm(
+                            'Файл принадлежит профилю "' + fileProfile + '".\n\nOK — переключиться на него и восстановить данные.\nОтмена — остаться на "' + currentProfile + '".'
+                        );
+                        if (switchOk) {
+                            currentProfile = fileProfile;
+                            localStorage.setItem('shift_tracker_profile', currentProfile);
+                        }
+                    }
+                    const overwrite = confirm(
+                        'Загрузить ' + obj.shifts.length + ' смен в профиль "' + currentProfile + '"?\nТекущие данные этого профиля будут заменены.'
+                    );
+                    if (!overwrite) {
+                        inputEl.value = '';
+                        return;
+                    }
+                    saveData(obj.shifts);
+                    updateProfileUI();
+                    render();
+                    showToast('✅ Восстановлено смен: ' + obj.shifts.length);
+                } catch (err) {
+                    console.error('Ошибка импорта:', err);
+                    showToast('Файл повреждён или не подходит', true);
+                }
+                inputEl.value = '';
+            };
+            reader.readAsText(file);
         }
 
         function generateId() {
@@ -416,7 +578,7 @@
             currentYear = shiftDate.getFullYear();
 
             render();
-            showToast(`✅ Смена добавлена! +${newShift.amount.toLocaleString('ru-RU')} ₽`);
+            showToast('✅ Смена добавлена! +' + newShift.amount.toLocaleString('ru-RU') + ' ₽');
         }
 
         function deleteShift(id) {
@@ -505,6 +667,7 @@
             navigator.serviceWorker.register('sw.js').catch(err => console.log('SW не зарегистрирован:', err));
         }
 
+        updateProfileUI();
         render();
     </script>
 </body>
